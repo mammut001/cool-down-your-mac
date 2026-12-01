@@ -13,14 +13,15 @@ struct ProMenuBarView: View {
 
     var body: some View {
         VStack(spacing: 10) {
+            // First on the panel, so a new release cannot be missed.
+            if let version = updateController.availableVersion {
+                updateBanner(version)
+            }
             TelemetryContent(updates: model.telemetryUpdates) { header }
             if model.isConfirmingHelperSetup {
                 helperSetupCard
             } else if let status = model.statusMessage {
                 statusBanner(status)
-            }
-            if let version = updateController.pendingUpdateVersion {
-                updateBanner(version)
             }
             tabBar
             tabContent
@@ -31,7 +32,10 @@ struct ProMenuBarView: View {
         // Opaque on purpose: the system's translucent panel material lets the
         // desktop show through and makes small text hard to read.
         .background(CoolDownTheme.panelBackground)
-        .background(WindowVisibilityReader { model.setPanelVisible($0) })
+        .background(WindowVisibilityReader { visible in
+            model.setPanelVisible(visible)
+            if visible { updateController.probeForUpdate() }
+        })
     }
 
     private var header: some View {
@@ -51,6 +55,9 @@ struct ProMenuBarView: View {
                 )
                 if settings.settings.mode == .manual {
                     manualSpeed
+                }
+                if updateController.availableVersion == nil {
+                    versionRow
                 }
             }
         }
@@ -116,24 +123,48 @@ struct ProMenuBarView: View {
         }
     }
 
-    private func updateBanner(_ version: String) -> some View {
-        PanelCard {
-            HStack(spacing: 8) {
-                Image(systemName: "arrow.down.circle.fill")
-                    .foregroundStyle(CoolDownTheme.accent)
-                Text("Cool Down Pro \(version) is available")
-                    .font(.body)
-                    .foregroundStyle(CoolDownTheme.secondaryText)
-                    .lineLimit(2)
-                Spacer()
-                Button("Install…") {
-                    dismiss()
-                    updateController.checkForUpdates()
-                }
-                .liquidGlassButtonStyle(prominent: true)
-                .controlSize(.small)
-            }
+    private var versionRow: some View {
+        HStack {
+            Text("Version \(AppMarketingVersion.string(from: .main))\(updateController.isUpToDate ? " · Up to date" : "")")
+                .font(.body)
+                .foregroundStyle(CoolDownTheme.secondaryText)
+            Spacer()
+            Button("Check for Updates") { showUpdater() }
+                .buttonStyle(.plain)
+                .font(.body.weight(.semibold))
+                .foregroundStyle(CoolDownTheme.accent)
+                .disabled(!updateController.canCheckForUpdates)
         }
+    }
+
+    private func updateBanner(_ version: String) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "arrow.down.circle.fill")
+                .font(.title2)
+            Text("Version \(version) is available")
+                .font(.body.weight(.semibold))
+                .lineLimit(2)
+            Spacer()
+            Button { showUpdater() } label: {
+                Text("Update")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(CoolDownTheme.accent)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 5)
+                    .background(CoolDownTheme.cardBackground, in: Capsule())
+            }
+            .buttonStyle(.plain)
+        }
+        // Filled with the accent color so it stands apart from the cards.
+        .foregroundStyle(CoolDownTheme.cardBackground)
+        .padding(12)
+        .background(CoolDownTheme.accent, in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    private func showUpdater() {
+        // Close the panel so Sparkle's window is not hidden behind it.
+        dismiss()
+        updateController.checkForUpdates()
     }
 
     private var tabBar: some View {

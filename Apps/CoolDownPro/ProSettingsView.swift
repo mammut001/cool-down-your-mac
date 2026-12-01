@@ -78,8 +78,8 @@ struct ProSettingsView: View {
         PanelSection("Software update", icon: "arrow.triangle.2.circlepath") {
             row("Installed version", value: updateController.formattedCurrentVersion)
             row("Last checked", value: updateController.formattedLastCheckDate)
-            if let pendingVersion = updateController.pendingUpdateVersion {
-                row("Available", value: pendingVersion)
+            if let availableVersion = updateController.availableVersion {
+                row("Available", value: availableVersion)
             }
             row("Check automatically", isOn: $updateController.automaticallyChecksForUpdates)
             Button("Check for Updates…") {

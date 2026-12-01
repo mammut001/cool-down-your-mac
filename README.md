@@ -57,7 +57,7 @@ Because a single core junction is microscopic (a fraction of a square millimeter
 | **Curve** | Drag-and-drop fan curve editor with exact steppers, presets, hysteresis and load boost |
 | **Settings** | Launch at login, temperature alerts, fan-control helper, updates and Quit |
 
-The temperature and the control mode stay at the top of every tab. Closing the panel leaves fan control running; **Quit** is at the bottom of Settings (⌘Q).
+The temperature, the control mode and the update status stay at the top of every tab; a new release appears there as a banner. Closing the panel leaves fan control running; **Quit** is at the bottom of Settings (⌘Q).
 
 ### 🔥 Find Out Why Your Mac Is Warm
 * **System power in watts**, read from the SMC, next to the CPU power of your own apps.
