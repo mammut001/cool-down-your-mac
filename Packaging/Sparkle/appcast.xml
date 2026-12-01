@@ -6,6 +6,15 @@
         <description>Updates for Cool Down Pro</description>
         <language>en</language>
         <item>
+            <title>1.0.23</title>
+            <pubDate>Tue, 01 Dec 2026 02:17:23 -0500</pubDate>
+            <sparkle:fullReleaseNotesLink>https://github.com/mammut001/cool-down-your-mac/releases/tag/v1.0.23</sparkle:fullReleaseNotesLink>
+            <sparkle:version>34</sparkle:version>
+            <sparkle:shortVersionString>1.0.23</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <enclosure url="https://github.com/mammut001/cool-down-your-mac/releases/download/v1.0.23/CoolDownPro-1.0.23.zip" length="4251854" type="application/octet-stream" sparkle:edSignature="v9xuEI1gT0SlJnwz8IXuHgLqbQQQU8nlzDB61TYXpe6ot6sDxTVTeZHTSOk/w2olpDUNqDlE8KEJ0zLkYtwmBw=="/>
+        </item>
+        <item>
             <title>1.0.22</title>
             <pubDate>Tue, 27 Oct 2026 12:04:27 -0400</pubDate>
             <sparkle:fullReleaseNotesLink>https://github.com/mammut001/cool-down-your-mac/releases/tag/v1.0.22</sparkle:fullReleaseNotesLink>
@@ -22,15 +31,6 @@
             <sparkle:shortVersionString>1.0.21</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
             <enclosure url="https://github.com/mammut001/cool-down-your-mac/releases/download/v1.0.21/CoolDownPro-1.0.21.zip" length="4166163" type="application/octet-stream" sparkle:edSignature="OLBPLa45uDiFvJRksDxLOM764bPzhLXpDgkzINRPWfU3rzDpJNpl85Vz0jmuaBjlXnf4z38/fwLoZVJGCqHgBg=="/>
-        </item>
-        <item>
-            <title>1.0.20</title>
-            <pubDate>Thu, 24 Sep 2026 01:49:17 -0400</pubDate>
-            <sparkle:fullReleaseNotesLink>https://github.com/mammut001/cool-down-your-mac/releases/tag/v1.0.20</sparkle:fullReleaseNotesLink>
-            <sparkle:version>31</sparkle:version>
-            <sparkle:shortVersionString>1.0.20</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <enclosure url="https://github.com/mammut001/cool-down-your-mac/releases/download/v1.0.20/CoolDownPro-1.0.20.zip" length="4141305" type="application/octet-stream" sparkle:edSignature="7UqhZSwpsC+PgSYH6dMaSIuiRZFYHtDWe5HiM5u50VeLYAaekJARiEU4AgHN2ZX8JG7ReXGKpaKNu73TyJ6UAw=="/>
         </item>
     </channel>
 </rss>
