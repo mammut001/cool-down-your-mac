@@ -7,7 +7,7 @@ struct FanCurveEditorView: View {
 
     @State private var draggingID: UUID?
     @State private var selectedID: UUID?
-    @State private var confirmingCurveReset = false
+    @State private var isChoosingPreset = false
 
     private let tempRange: ClosedRange<Double> = 30...100
     private let fanRange: ClosedRange<Double> = 0...1
@@ -18,104 +18,81 @@ struct FanCurveEditorView: View {
 
     private var editorContent: some View {
         ScrollView {
-        VStack(alignment: .leading, spacing: 16) {
-            headerControls
+            VStack(alignment: .leading, spacing: 10) {
+                PanelFootnote(modeHint)
 
-            if settings.settings.mode == .manual {
-                manualControl
-            } else {
-                GlassCard {
+                PanelCard {
                     curveCanvas
-                        .frame(maxWidth: .infinity, minHeight: 300)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 220)
                         .opacity(settings.settings.mode == .smartCurve ? 1 : 0.5)
                 }
 
                 if settings.settings.mode == .smartCurve {
                     selectedPointSummary
-                    editorButtons
+                    if isChoosingPreset {
+                        presetChoices
+                    } else {
+                        editorButtons
+                    }
                 }
-            }
 
-            GlassCard { statusRow }
+                PanelCard { statusRow }
+                behaviorSettings
+            }
         }
-        .padding(20)
-        }
-        .glassContainerIfAvailable()
-        .background(GlassBackdrop())
-        .confirmationDialog(
-            "Fan curve presets",
-            isPresented: $confirmingCurveReset,
-            titleVisibility: .visible
-        ) {
+    }
+
+    /// Presets replace the curve, so they take a second, deliberate click. The
+    /// choice stays inside the panel because a dialog would close it.
+    private var presetChoices: some View {
+        PanelSection("Replace the curve with", icon: "chart.xyaxis.line") {
             Button("Default (Balanced)") {
                 settings.resetCurveToDefault()
-                selectedID = nil
+                finishChoosingPreset()
             }
             Button("Intel Anti-Throttle (Aggressive Cooling)") {
                 settings.applyCurveProfile(.intelAntiThrottle)
-                selectedID = nil
+                finishChoosingPreset()
             }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Choose the balanced default curve or the aggressive Intel Anti-Throttle preset designed to combat heat-soak.")
+            Button("Cancel") { isChoosingPreset = false }
         }
+        .liquidGlassButtonStyle(prominent: false)
     }
 
-    private var headerControls: some View {
-        GlassCard {
-        VStack(alignment: .leading, spacing: 10) {
-            Label("Fan Curve", systemImage: "chart.xyaxis.line")
-                .font(.title2.weight(.semibold))
-            ModePickerView(
-                mode: Binding(
-                    get: { settings.settings.mode },
-                    set: { model.setMode($0) }
-                ),
-                enabledModes: ControlMode.allCases
+    private func finishChoosingPreset() {
+        selectedID = nil
+        isChoosingPreset = false
+    }
+
+    private var behaviorSettings: some View {
+        PanelSection("Smart Curve behavior", icon: "slider.horizontal.3") {
+            behaviorSlider(
+                "Hysteresis", value: $settings.settings.curve.hysteresisC, in: 0.5...5, step: 0.5,
+                text: String(format: "%.1f°C", settings.settings.curve.hysteresisC)
             )
-            Text(modeHint)
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            behaviorSlider(
+                "Load boost max", value: $settings.settings.loadBoostMax, in: 0...0.4, step: 0.05,
+                text: "\(Int(settings.settings.loadBoostMax * 100))%"
+            )
+            behaviorSlider(
+                "Boost above load", value: $settings.settings.loadBoostThreshold, in: 20...95, step: 5,
+                text: "\(Int(settings.settings.loadBoostThreshold))%"
+            )
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        }
+        .controlSize(.small)
     }
 
-    private var manualControl: some View {
-        GlassCard {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack {
-                    Label("Manual fan speed", systemImage: "fanblades")
-                        .font(.headline)
-                    Spacer()
-                    Text(SensorFormatting.percent(settings.settings.manualPercent))
-                        .font(.title3.monospacedDigit().weight(.semibold))
-                        .foregroundStyle(CoolDownTheme.accent)
-                }
-                Slider(
-                    value: Binding(
-                        get: { settings.settings.manualPercent },
-                        set: { model.setManualPercent($0) }
-                    ),
-                    in: 0...1
-                )
-                .disabled(!model.helperControlIsReady)
-
-                if !model.helperControlIsReady {
-                    HStack {
-                        Label("Enable fan control before changing manual speed.", systemImage: "lock.fill")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        Spacer()
-                        if model.helperActionIsEnabled {
-                            Button(model.helperActionTitle) { model.performHelperAction() }
-                                .disabled(model.isBusy)
-                                .controlSize(.small)
-                        }
-                    }
-                }
-            }
+    private func behaviorSlider(
+        _ title: String, value: Binding<Double>, in range: ClosedRange<Double>, step: Double, text: String
+    ) -> some View {
+        HStack {
+            Text(title).frame(width: 122, alignment: .leading)
+            Slider(value: value, in: range, step: step)
+                .accessibilityLabel(title)
+            Text(text).monospacedDigit().frame(width: 50, alignment: .trailing)
         }
+        .font(.body)
     }
 
     private var modeHint: String {
@@ -127,12 +104,12 @@ struct FanCurveEditorView: View {
         case .smartCurve:
             return "Fans follow CPU/GPU temperature with up to \(Int(settings.settings.loadBoostMax * 100))% load boost. Fan speed never decreases as temperature rises."
         case .manual:
-            return "Fixed fan speed. Use the slider below."
+            return "Fixed fan speed, set with the slider above. Choose Smart Curve to edit the curve."
         }
     }
 
     private var statusRow: some View {
-        HStack(spacing: 16) {
+        HStack(spacing: 14) {
             labeled("Temp", SensorFormatting.temperature(model.controlTemperatureC))
             if settings.settings.mode == .systemAuto {
                 // System Auto does not command a target; show measured fan duty instead of "Target 0%".
@@ -152,12 +129,12 @@ struct FanCurveEditorView: View {
             }
             Spacer()
         }
-        .font(.caption.monospacedDigit())
+        .font(.body.monospacedDigit())
     }
 
     private func labeled(_ title: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(title).foregroundStyle(.secondary)
+            Text(title).foregroundStyle(CoolDownTheme.secondaryText)
             Text(value).fontWeight(.semibold)
         }
     }
@@ -174,53 +151,36 @@ struct FanCurveEditorView: View {
                 )
             Spacer()
             Button("Presets…") {
-                confirmingCurveReset = true
+                isChoosingPreset = true
             }
         }
         .liquidGlassButtonStyle(prominent: false)
-        .controlSize(.small)
     }
 
     @ViewBuilder
     private var selectedPointSummary: some View {
         if let selectedPoint {
-            GlassCard(contentPadding: 12) {
-                VStack(spacing: 10) {
-                    HStack {
-                        Label("Selected point", systemImage: "scope")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(CoolDownTheme.accent)
-                        Spacer()
-                        Text("Drag the point or use the precise controls below.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    HStack(spacing: 24) {
-                        Stepper(
-                            value: selectedTemperatureBinding,
-                            in: selectedTemperatureRange,
-                            step: 1
-                        ) {
-                            LabeledContent(
-                                "Temperature",
-                                value: SensorFormatting.temperature(selectedPoint.temperatureC)
-                            )
-                        }
-                        Stepper(value: selectedFanBinding, in: selectedFanRange, step: 0.05) {
-                            LabeledContent(
-                                "Fan speed",
-                                value: SensorFormatting.percent(selectedPoint.fanPercent)
-                            )
-                        }
-                    }
-                    .monospacedDigit()
+            PanelSection("Selected point", icon: "scope") {
+                Stepper(
+                    value: selectedTemperatureBinding,
+                    in: selectedTemperatureRange,
+                    step: 1
+                ) {
+                    LabeledContent(
+                        "Temperature",
+                        value: SensorFormatting.temperature(selectedPoint.temperatureC)
+                    )
+                }
+                Stepper(value: selectedFanBinding, in: selectedFanRange, step: 0.05) {
+                    LabeledContent(
+                        "Fan speed",
+                        value: SensorFormatting.percent(selectedPoint.fanPercent)
+                    )
                 }
             }
+            .monospacedDigit()
         } else {
-            Text("Select or drag a point to adjust it. Double-click the chart to add one.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 4)
+            PanelFootnote("Select or drag a point to adjust it. Double-click the chart to add one.")
         }
     }
 
@@ -279,10 +239,10 @@ struct FanCurveEditorView: View {
 
             ZStack(alignment: .topLeading) {
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(.thinMaterial)
+                    .fill(Color.primary.opacity(0.03))
 
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(.white.opacity(0.18), lineWidth: 1)
+                    .strokeBorder(.primary.opacity(0.1), lineWidth: 1)
 
                 Canvas { context, _ in
                     var grid = Path()
@@ -334,17 +294,17 @@ struct FanCurveEditorView: View {
                     }
 
                     context.draw(
-                        Text("30°C").font(.caption2).foregroundColor(.secondary),
+                        Text("30°C").font(.subheadline).foregroundColor(CoolDownTheme.secondaryText),
                         at: CGPoint(x: pad + 2, y: pad + plot.height - 14),
                         anchor: .topLeading
                     )
                     context.draw(
-                        Text("100°C").font(.caption2).foregroundColor(.secondary),
+                        Text("100°C").font(.subheadline).foregroundColor(CoolDownTheme.secondaryText),
                         at: CGPoint(x: pad + plot.width - 36, y: pad + plot.height - 14),
                         anchor: .topLeading
                     )
                     context.draw(
-                        Text("100%").font(.caption2).foregroundColor(.secondary),
+                        Text("100%").font(.subheadline).foregroundColor(CoolDownTheme.secondaryText),
                         at: CGPoint(x: pad + 2, y: pad + 2),
                         anchor: .topLeading
                     )
@@ -353,7 +313,7 @@ struct FanCurveEditorView: View {
                 ForEach(settings.settings.curve.points) { point in
                     let pos = pointToView(point, origin: CGPoint(x: pad, y: pad), size: plot)
                     Circle()
-                        .fill(selectedID == point.id ? CoolDownTheme.accent : Color.primary)
+                        .fill(selectedID == point.id ? CoolDownTheme.warning : CoolDownTheme.accent)
                         .frame(width: 12, height: 12)
                         .overlay(Circle().stroke(Color.white, lineWidth: 1.5))
                         .scaleEffect(selectedID == point.id ? 1.25 : 1)

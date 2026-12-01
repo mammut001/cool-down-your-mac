@@ -2,38 +2,46 @@ import SwiftUI
 import CoolDownKit
 import AppKit
 
+/// The app's only window: a fixed-size panel under the menu bar icon.
 struct ProMenuBarView: View {
     @EnvironmentObject private var model: ProAppModel
     @EnvironmentObject private var settings: SettingsStore
     @ObservedObject private var updateController = UpdateController.shared
-    @Environment(\.openSettings) private var openSettings
-    @Environment(\.openWindow) private var openWindow
     @Environment(\.dismiss) private var dismiss
 
+    private static let size = CGSize(width: 400, height: 660)
+
     var body: some View {
-        TelemetryContent(updates: model.telemetryUpdates) { menuContent }
+        VStack(spacing: 10) {
+            TelemetryContent(updates: model.telemetryUpdates) { header }
+            if model.isConfirmingHelperSetup {
+                helperSetupCard
+            } else if let status = model.statusMessage {
+                statusBanner(status)
+            }
+            if let version = updateController.pendingUpdateVersion {
+                updateBanner(version)
+            }
+            tabBar
+            tabContent
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        }
+        .padding(14)
+        .frame(width: Self.size.width, height: Self.size.height)
+        // Opaque on purpose: the system's translucent panel material lets the
+        // desktop show through and makes small text hard to read.
+        .background(CoolDownTheme.panelBackground)
+        .background(WindowVisibilityReader { model.setPanelVisible($0) })
     }
 
-    private var menuContent: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Button {
-                openDashboard()
-            } label: {
-                Label("Open Cool Down Pro", systemImage: "macwindow")
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .liquidGlassButtonStyle(prominent: true)
-            .tint(CoolDownTheme.accent)
-            .controlSize(.regular)
-
-            GlassCard(contentPadding: 12) {
-                VStack(spacing: 10) {
-                    SnapshotHeaderView(
-                        maxTemp: model.snapshot.maxTemperatureC,
-                        avgTemp: model.snapshot.displayTemperatureC,
-                        modeLabel: settings.settings.mode.displayName
-                    )
-                    Divider()
+    private var header: some View {
+        PanelCard {
+            VStack(spacing: 8) {
+                SnapshotHeaderView(
+                    maxTemp: model.snapshot.maxTemperatureC,
+                    avgTemp: model.snapshot.displayTemperatureC,
+                    modeLabel: "Fan control: \(model.helperStatusText)"
+                )
                 ModePickerView(
                     mode: Binding(
                         get: { settings.settings.mode },
@@ -41,161 +49,128 @@ struct ProMenuBarView: View {
                     ),
                     enabledModes: ControlMode.allCases
                 )
+                if settings.settings.mode == .manual {
+                    manualSpeed
                 }
             }
+        }
+    }
 
-            if settings.settings.mode == .manual {
-                GlassCard(contentPadding: 12) {
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack {
-                        Label("Manual speed", systemImage: "fanblades")
-                        Spacer()
-                        Text(SensorFormatting.percent(settings.settings.manualPercent))
-                            .foregroundStyle(model.helperControlIsReady ? CoolDownTheme.accent : Color.secondary)
-                    }
-                    .font(.caption)
-                    Slider(
-                        value: Binding(
-                            get: { settings.settings.manualPercent },
-                            set: { model.setManualPercent($0) }
-                        ),
-                        in: 0...1
-                    )
-                    .disabled(!model.helperControlIsReady)
-                    if !model.helperControlIsReady {
-                        Text("Fan control must be enabled before manual speed can be changed.")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                }
+    private var manualSpeed: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Slider(
+                    value: Binding(
+                        get: { settings.settings.manualPercent },
+                        set: { model.setManualPercent($0) }
+                    ),
+                    in: 0...1
+                )
+                .accessibilityLabel("Manual fan speed")
+                .disabled(!model.helperControlIsReady)
+                Text(SensorFormatting.percent(settings.settings.manualPercent))
+                    .font(.body.monospacedDigit().weight(.semibold))
+                    .frame(width: 44, alignment: .trailing)
             }
-
-            GlassCard(contentPadding: 12) {
-                VStack(alignment: .leading, spacing: 8) {
-                Label("Fans", systemImage: "fanblades")
-                    .font(.subheadline.weight(.semibold))
-                if model.snapshot.fans.isEmpty {
-                    Text(model.fanControlUnavailableOnThisMac
-                         ? "Fan controller not supported yet"
-                         : "No fans detected")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                } else {
-                    ForEach(model.snapshot.fans) { fan in
-                        FanRowView(fan: fan)
-                    }
-                }
-                }
+            if !model.helperControlIsReady {
+                PanelFootnote("Fan control must be enabled before manual speed can be changed.")
             }
+        }
+    }
 
-            GlassCard(contentPadding: 12) {
-                VStack(alignment: .leading, spacing: 8) {
+    /// Confirmation stays inside the panel: a separate alert would close it.
+    private var helperSetupCard: some View {
+        PanelCard {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(model.helperSetupTitle).font(.body.weight(.semibold))
+                PanelFootnote(model.helperSetupMessage)
                 HStack {
-                    Label("Sensors", systemImage: "thermometer.medium")
-                        .font(.subheadline.weight(.semibold))
                     Spacer()
-                    Text("\(model.snapshot.temperatures.count)")
-                        .font(.caption2.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                }
-                if model.snapshot.temperatures.isEmpty {
-                    Text("No sensors available")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                } else {
-                    TemperatureListView(temperatures: menuTemperatures)
-                }
+                    Button("Not Now") { model.isConfirmingHelperSetup = false }
+                        .liquidGlassButtonStyle(prominent: false)
+                    Button(model.helperSetupConfirmTitle) { model.performHelperSetup() }
+                        .liquidGlassButtonStyle(prominent: true)
                 }
             }
+        }
+    }
 
-            if let status = model.statusMessage {
-                HStack(spacing: 6) {
-                    Image(systemName: model.helperControlIsReady ? "info.circle" : "exclamationmark.triangle.fill")
-                        .foregroundStyle(model.helperControlIsReady ? CoolDownTheme.accent : CoolDownTheme.warning)
-                    Text(status)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                    Spacer()
-                    if model.helperActionIsEnabled {
-                        Button(model.helperActionTitle) {
-                            openDashboard()
-                            model.performHelperAction()
-                        }
+    private func statusBanner(_ status: String) -> some View {
+        PanelCard {
+            HStack(spacing: 8) {
+                Image(systemName: model.helperControlIsReady ? "info.circle" : "exclamationmark.triangle.fill")
+                    .foregroundStyle(model.helperControlIsReady ? CoolDownTheme.accent : CoolDownTheme.warning)
+                Text(status)
+                    .font(.body)
+                    .foregroundStyle(CoolDownTheme.secondaryText)
+                    .lineLimit(3)
+                    .help(status)
+                Spacer()
+                if model.helperActionIsEnabled {
+                    Button(model.helperActionTitle) { model.performHelperAction() }
                         .disabled(model.isBusy)
                         .liquidGlassButtonStyle(prominent: true)
-                        .controlSize(.mini)
-                    }
+                        .controlSize(.small)
                 }
-                .padding(8)
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
+        }
+    }
 
-            if let pendingVersion = updateController.pendingUpdateVersion {
-                HStack(spacing: 6) {
-                    Image(systemName: "arrow.down.circle.fill")
-                        .foregroundStyle(CoolDownTheme.accent)
-                    Text("Cool Down Pro \(pendingVersion) is available")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                    Spacer()
-                    Button("Install…") {
-                        dismiss()
-                        updateController.checkForUpdates()
-                    }
-                    .liquidGlassButtonStyle(prominent: true)
-                    .controlSize(.mini)
-                }
-                .padding(8)
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            }
-
-            HStack {
-                Button {
-                    updateController.checkForUpdates()
-                } label: {
-                    Label("Updates", systemImage: "arrow.triangle.2.circlepath")
-                }
-                .disabled(!updateController.canCheckForUpdates)
-                Button { openSettings() } label: {
-                    Label("Settings", systemImage: "gearshape")
-                }
+    private func updateBanner(_ version: String) -> some View {
+        PanelCard {
+            HStack(spacing: 8) {
+                Image(systemName: "arrow.down.circle.fill")
+                    .foregroundStyle(CoolDownTheme.accent)
+                Text("Cool Down Pro \(version) is available")
+                    .font(.body)
+                    .foregroundStyle(CoolDownTheme.secondaryText)
+                    .lineLimit(2)
                 Spacer()
+                Button("Install…") {
+                    dismiss()
+                    updateController.checkForUpdates()
+                }
+                .liquidGlassButtonStyle(prominent: true)
+                .controlSize(.small)
             }
-            .buttonStyle(.borderless)
-            .font(.caption)
-
-            Button("Quit Cool Down Pro") {
-                NSApplication.shared.terminate(nil)
-            }
-            .liquidGlassButtonStyle(prominent: false)
-            .controlSize(.small)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .help("Stops background monitoring so the app can be deleted or replaced.")
-        }
-        .glassContainerIfAvailable()
-        .padding(14)
-        .frame(width: 340)
-        .background(GlassBackdrop())
-        .onAppear {
-            Task { await model.tick() }
-        }
-        .onReceive(Self.openDashboardPublisher) { _ in
-            openDashboard()
         }
     }
 
-    private static let openDashboardPublisher = NotificationCenter.default.publisher(for: .coolDownOpenDashboard)
-
-    private func openDashboard() {
-        openWindow(id: "dashboard")
-        NSApp.activate(ignoringOtherApps: true)
-        dismiss()
+    private var tabBar: some View {
+        HStack(spacing: 0) {
+            ForEach(PanelTab.allCases, id: \.self) { tab in
+                let isSelected = model.panelTab == tab
+                Button {
+                    model.panelTab = tab
+                } label: {
+                    VStack(spacing: 4) {
+                        Text(tab.title)
+                            .font(.body.weight(isSelected ? .semibold : .regular))
+                            .foregroundStyle(isSelected ? Color.primary : CoolDownTheme.secondaryText)
+                        Rectangle()
+                            .fill(isSelected ? CoolDownTheme.accent : Color.clear)
+                            .frame(height: 3)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+            }
+        }
     }
 
-    private var menuTemperatures: [TemperatureReading] {
-        model.snapshot.menuTemperatures
+    @ViewBuilder
+    private var tabContent: some View {
+        switch model.panelTab {
+        case .status:
+            StatusTabView()
+        case .heat:
+            HeatSourcesView(recorder: model.screenOffRecorder)
+        case .curve:
+            FanCurveEditorView()
+        case .settings:
+            ProSettingsView()
+        }
     }
 }

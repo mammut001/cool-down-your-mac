@@ -48,6 +48,13 @@ enum DirectSMCReader {
         }
     }
 
+    /// Total power the Mac is drawing, from the SMC's `PSTR` sensor.
+    static func readSystemPowerWatts() -> Double? {
+        state.lock.lock()
+        defer { state.lock.unlock() }
+        return (try? sharedKitLocked())?.readSystemPowerWatts()
+    }
+
     @discardableResult
     static func setFansAuto() -> Bool {
         do {

@@ -9,7 +9,7 @@ Cool Down Pro runs locally on your Mac. It does not require an account and does 
 ## Data we process on device
 
 - Temperature / fan sensor values and thermal control state
-- Process names and PIDs you view for load monitoring
+- Process names, executable paths, PIDs, CPU time and energy counters, and the apps currently preventing sleep, for load monitoring and the Heat tab. These readings are kept in memory only
 - App preferences stored in UserDefaults on your Mac
 
 ## Data we do not collect
@@ -24,8 +24,9 @@ If enabled, the app may show local notifications when heat thresholds warrant at
 
 ## Updates
 
-Cool Down Pro does not perform automatic update checks. It does not contact an
-update server. Diagnostics (e.g. smart-curve CSV / `os_log`) are only written
+Cool Down Pro uses Sparkle to check for updates, by default once a day, by
+downloading the update feed from GitHub. You can turn automatic checks off in the
+Settings tab. Updates are installed only when you accept them. Diagnostics (e.g. smart-curve CSV / `os_log`) are only written
 in DEBUG builds.
 
 ## Contact
