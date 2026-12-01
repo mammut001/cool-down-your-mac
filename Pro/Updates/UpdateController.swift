@@ -15,8 +15,10 @@ private let updateNotificationIdentifier = "com.cooldown.CoolDownPro.update-avai
 /// Sparkle's alert. Without the gentle-reminder delegate below, Sparkle shows
 /// that alert for a scheduled check behind every other window and never
 /// activates the app: a Mac ran 1.0.18 for a month with 1.0.21 published and
-/// daily checks succeeding. Scheduled updates are now surfaced in the menu-bar
-/// popover and as a notification; either brings Sparkle's alert into focus.
+/// daily checks succeeding. Scheduled updates are surfaced at the top of the menu
+/// bar panel and as a notification; either brings Sparkle's alert into focus.
+/// Opening the panel also asks the feed quietly, so a new release shows up
+/// there without waiting for the daily check.
 @MainActor
 public final class UpdateController: NSObject, ObservableObject {
     public static let shared = UpdateController()
@@ -29,19 +31,23 @@ public final class UpdateController: NSObject, ObservableObject {
         }
     }
     @Published public private(set) var lastUpdateCheckDate: Date? = nil
-    /// Display version of an update found by a scheduled check that the user
-    /// has not looked at yet. Drives the reminder row in the menu-bar popover.
-    @Published public private(set) var pendingUpdateVersion: String? = nil
+    /// Display version of a newer release that is not installed yet. Drives the
+    /// banner at the top of the menu bar panel.
+    @Published public private(set) var availableVersion: String? = nil
+    /// True once a check in this run has found nothing newer.
+    @Published public private(set) var isUpToDate = false
 
     private var updaterController: SPUStandardUpdaterController?
     private var cancellables = Set<AnyCancellable>()
+    private var lastProbeAt: Date?
+    private static let probeInterval: TimeInterval = 3600
 
     public init(startingUpdater: Bool = true) {
         super.init()
         guard startingUpdater else { return }
         let controller = SPUStandardUpdaterController(
             startingUpdater: true,
-            updaterDelegate: nil,
+            updaterDelegate: self,
             userDriverDelegate: self
         )
         self.updaterController = controller
@@ -71,6 +77,17 @@ public final class UpdateController: NSObject, ObservableObject {
         updaterController?.checkForUpdates(nil)
     }
 
+    /// Reads the update feed without showing any Sparkle window, at most once
+    /// an hour. Respects "Check automatically".
+    public func probeForUpdate() {
+        guard let updater = updaterController?.updater,
+              updater.automaticallyChecksForUpdates,
+              !updater.sessionInProgress else { return }
+        if let lastProbeAt, Date().timeIntervalSince(lastProbeAt) < Self.probeInterval { return }
+        lastProbeAt = Date()
+        updater.checkForUpdateInformation()
+    }
+
     public var formattedCurrentVersion: String {
         let marketing = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—"
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
@@ -85,7 +102,7 @@ public final class UpdateController: NSObject, ObservableObject {
 
     private func rememberPendingUpdate(_ update: SUAppcastItem) {
         let version = update.displayVersionString
-        pendingUpdateVersion = version
+        availableVersion = version
         NSApp.activate(ignoringOtherApps: false)
 
         let center = UNUserNotificationCenter.current()
@@ -106,10 +123,38 @@ public final class UpdateController: NSObject, ObservableObject {
         }
     }
 
-    private func clearPendingUpdate() {
-        pendingUpdateVersion = nil
+    /// The banner stays until the update is installed or skipped; only the
+    /// notification is withdrawn once the user has seen Sparkle's alert.
+    private func clearUpdateNotification() {
         UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [updateNotificationIdentifier])
         UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [updateNotificationIdentifier])
+    }
+}
+
+extension UpdateController: SPUUpdaterDelegate {
+    nonisolated public func updater(_ updater: SPUUpdater, didFindValidUpdate item: SUAppcastItem) {
+        let version = item.displayVersionString
+        MainActor.assumeIsolated {
+            availableVersion = version
+            isUpToDate = false
+        }
+    }
+
+    nonisolated public func updaterDidNotFindUpdate(_ updater: SPUUpdater, error: Error) {
+        MainActor.assumeIsolated {
+            availableVersion = nil
+            isUpToDate = true
+        }
+    }
+
+    nonisolated public func updater(
+        _ updater: SPUUpdater,
+        userDidMake choice: SPUUserUpdateChoice,
+        forUpdate updateItem: SUAppcastItem,
+        state: SPUUserUpdateState
+    ) {
+        guard choice == .skip else { return }
+        MainActor.assumeIsolated { availableVersion = nil }
     }
 }
 
@@ -136,11 +181,11 @@ extension UpdateController: SPUStandardUserDriverDelegate {
     }
 
     nonisolated public func standardUserDriverDidReceiveUserAttention(forUpdate update: SUAppcastItem) {
-        MainActor.assumeIsolated { clearPendingUpdate() }
+        MainActor.assumeIsolated { clearUpdateNotification() }
     }
 
     nonisolated public func standardUserDriverWillFinishUpdateSession() {
-        MainActor.assumeIsolated { clearPendingUpdate() }
+        MainActor.assumeIsolated { clearUpdateNotification() }
     }
 }
 

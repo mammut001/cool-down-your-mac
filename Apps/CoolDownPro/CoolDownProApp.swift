@@ -33,7 +33,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
         // Start scheduled update checks now, not on the panel's first opening.
-        Task { @MainActor in _ = UpdateController.shared }
+        Task { @MainActor in
+            let updates = UpdateController.shared
+            // Let Sparkle finish starting before asking it anything.
+            try? await Task.sleep(for: .seconds(5))
+            updates.probeForUpdate()
+        }
     }
 
     /// Fan control keeps running after an update or system dialog closes.
