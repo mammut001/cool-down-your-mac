@@ -72,8 +72,8 @@ xcrun clang -O2 Tools/TelemetryBenchmark/process.c -o /tmp/cooldown-process-benc
 /tmp/cooldown-process-benchmark 30 <cooldown-pid> <mfc-pid>
 ```
 
-For cold background-only trials, the development app accepts `--background` to
-skip dashboard opening. This does not disable polling, alerts or fan control.
+These measurements predate the menu-bar-only interface. The app no longer opens
+any window at launch, so the `--background` flag used above has been removed.
 
 ## Measurements
 

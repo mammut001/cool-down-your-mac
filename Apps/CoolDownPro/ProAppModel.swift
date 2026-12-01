@@ -65,7 +65,9 @@ final class ProAppModel: ObservableObject {
         }
     }
     @Published var showAllSensors = false
-    @Published var isDashboardVisible = false
+    @Published private(set) var isPanelVisible = false
+    /// Kept here so the panel reopens on the tab it was left on.
+    @Published var panelTab: PanelTab = .status
     var statusMessage: String? {
         willSet { if newValue != statusMessage { objectWillChange.send() } }
     }
@@ -79,10 +81,8 @@ final class ProAppModel: ObservableObject {
     var controlTemperatureC: Double? {
         willSet { if newValue != controlTemperatureC { telemetryWillChange() } }
     }
-    /// The window that asked for the "Enable/Repair fan control?" alert.
-    /// Each window binds only to its own case, so having the Dashboard and
-    /// Settings open together never shows the same alert twice.
-    @Published var helperSetupPresenter: HelperSetupPresenter?
+    /// Shows the "Enable/Repair fan control?" card in the menu bar panel.
+    @Published var isConfirmingHelperSetup = false
     @Published private(set) var helperLaunchFailed = false
     @Published private(set) var hasCompletedInitialHelperProbe = false
 
@@ -91,6 +91,7 @@ final class ProAppModel: ObservableObject {
     let settings = SettingsStore()
     let helper = HelperClient.shared
     let loadMonitor = LoadMonitor()
+    let screenOffRecorder = ScreenOffRecorder()
     private let curveEngine = SmartCurveEngine()
     private var timer: Timer?
     private var lastAlertAt: Date?
@@ -272,6 +273,11 @@ final class ProAppModel: ObservableObject {
     private func handleDisplaySleep(_ asleep: Bool) {
         guard isDisplayAsleep != asleep else { return }
         isDisplayAsleep = asleep
+        if asleep {
+            screenOffRecorder.screenDidSleep()
+        } else {
+            screenOffRecorder.screenDidWake()
+        }
         startPolling()
     }
 
@@ -287,6 +293,9 @@ final class ProAppModel: ObservableObject {
         }
         helper.disconnect()
         lastAppliedFanCommand = nil
+        // After the fan restore, which must not wait. A no-op if the display
+        // already went to sleep.
+        screenOffRecorder.screenDidSleep()
     }
 
     private func handleSystemWake() {
@@ -299,6 +308,13 @@ final class ProAppModel: ObservableObject {
         CoolDownHIDResumeAfterWake()
         helper.reconnect()
         startPolling()
+    }
+
+    func setPanelVisible(_ visible: Bool) {
+        guard isPanelVisible != visible else { return }
+        isPanelVisible = visible
+        // Show fresh readings on opening, and drop raw sampling on closing.
+        Task { await tick() }
     }
 
     func startPolling() {
@@ -368,7 +384,7 @@ final class ProAppModel: ObservableObject {
         return hasVisibleTelemetryUI
     }
 
-    private var hasVisibleTelemetryUI: Bool {
+    var hasVisibleTelemetryUI: Bool {
         !NSApp.isHidden && NSApp.windows.contains {
             $0.isVisible && !$0.isMiniaturized && $0.canBecomeKey
         }
@@ -386,7 +402,7 @@ final class ProAppModel: ObservableObject {
     }
 
     func refreshSnapshot() async {
-        let showAll = showAllSensors && isDashboardVisible
+        let showAll = showAllSensors && isPanelVisible
         let (localSMC, displayTemps, controlTemps) = await Task.detached(priority: .utility) {
             let hidTemps = IOHIDTemperatureReader.readAll()
             let localSMC = DirectSMCReader.readSnapshot(includeAllTemperatures: showAll)
@@ -465,7 +481,7 @@ final class ProAppModel: ObservableObject {
         ) else { return }
 
         UserDefaults.standard.set(true, forKey: helperSetupPromptShownKey)
-        helperSetupPresenter = .dashboard
+        isConfirmingHelperSetup = true
     }
 
     private func preferredFans(remote: [FanInfo], local: [FanInfo]) -> [FanInfo] {
@@ -734,29 +750,20 @@ final class ProAppModel: ObservableObject {
         }
     }
 
-    func requestHelperSetup(from presenter: HelperSetupPresenter = .dashboard) {
+    func requestHelperSetup() {
         if let helperInstallationSigningIssue {
             statusMessage = helperInstallationSigningIssue
             return
         }
-        helperSetupPresenter = presenter
-    }
-
-    /// Binding for one window's `.alert`. Only the window named in
-    /// `helperSetupPresenter` sees `true`; dismissing from that window clears it.
-    func helperSetupIsPresented(in presenter: HelperSetupPresenter) -> Binding<Bool> {
-        Binding(
-            get: { [weak self] in self?.helperSetupPresenter == presenter },
-            set: { [weak self] presented in
-                guard let self, !presented, self.helperSetupPresenter == presenter else { return }
-                self.helperSetupPresenter = nil
-            }
-        )
+        isConfirmingHelperSetup = true
     }
 
     func performHelperSetup() {
+        isConfirmingHelperSetup = false
         guard !isBusy else { return }
         guard let helperInstallationSigningIssue = helperInstallationSigningIssue else {
+            // Brings the administrator password dialog to the front.
+            NSApp.activate(ignoringOtherApps: true)
             beginHelperSetup()
             return
         }
@@ -770,8 +777,8 @@ final class ProAppModel: ObservableObject {
             ? "Preparing fan control repair…"
             : "Preparing fan control installation…"
 
-        // Let the SwiftUI confirmation sheet dismiss before SMJobBless presents
-        // the macOS administrator authorization UI.
+        // Let the confirmation card disappear before SMJobBless presents the
+        // macOS administrator authorization UI.
         Task {
             try? await Task.sleep(for: .milliseconds(180))
             if repairing {
@@ -782,14 +789,14 @@ final class ProAppModel: ObservableObject {
         }
     }
 
-    func performHelperAction(from presenter: HelperSetupPresenter = .dashboard) {
+    func performHelperAction() {
         guard !isBusy else { return }
         if let helperInstallationSigningIssue {
             statusMessage = helperInstallationSigningIssue
             return
         }
         if !helperIsRegistered || helperLaunchFailed || helperNeedsLeaseUpgrade {
-            requestHelperSetup(from: presenter)
+            requestHelperSetup()
         } else {
             isBusy = true
             helper.reconnect()
@@ -984,7 +991,18 @@ private final class SmartCurveCSVWriter: @unchecked Sendable {
 #endif
 
 /// Windows that can host the helper setup alert.
-enum HelperSetupPresenter: Equatable {
-    case dashboard
+enum PanelTab: CaseIterable {
+    case status
+    case heat
+    case curve
     case settings
+
+    var title: String {
+        switch self {
+        case .status: return "Status"
+        case .heat: return "Heat"
+        case .curve: return "Curve"
+        case .settings: return "Settings"
+        }
+    }
 }

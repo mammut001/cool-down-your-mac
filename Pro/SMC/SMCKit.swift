@@ -172,6 +172,12 @@ final class SMCKit {
         return results
     }
 
+    func readSystemPowerWatts() -> Double? {
+        guard let value = try? readFloat(key: "PSTR"),
+              value.isFinite, value > 0, value < 1000 else { return nil }
+        return Double(value)
+    }
+
     func invalidateCaches() {
         keyInfoCache.removeAll(keepingCapacity: true)
         cachedTemperatureKeys = nil

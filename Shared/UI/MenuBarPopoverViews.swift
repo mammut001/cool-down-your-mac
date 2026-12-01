@@ -15,30 +15,30 @@ public struct SnapshotHeaderView: View {
         HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Cool Down Pro")
-                    .font(.system(size: 18, weight: .semibold, design: .rounded))
+                    .font(.system(size: 21, weight: .semibold, design: .rounded))
                 Text(modeLabel)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.body)
+                    .foregroundStyle(CoolDownTheme.secondaryText)
             }
             Spacer()
             VStack(alignment: .trailing, spacing: 1) {
                 let displayTemp = avgTemp ?? maxTemp
                 Text(SensorFormatting.temperature(displayTemp))
-                    .font(.system(size: 28, weight: .bold, design: .rounded))
+                    .font(.system(size: 34, weight: .bold, design: .rounded))
                     .foregroundStyle(CoolDownTheme.temperatureColor(displayTemp))
                     .contentTransition(.numericText())
                 if let maxTemp, let displayTemp, maxTemp - displayTemp >= 8.0 {
                     Text("Avg · Peak \(SensorFormatting.temperature(maxTemp))")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .font(.body)
+                        .foregroundStyle(CoolDownTheme.secondaryText)
                 } else if displayTemp == nil {
                     Text("No Data")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .font(.body)
+                        .foregroundStyle(CoolDownTheme.secondaryText)
                 } else {
                     Text(avgTemp != nil ? "Average" : "Hottest")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .font(.body)
+                        .foregroundStyle(CoolDownTheme.secondaryText)
                 }
             }
         }
@@ -59,11 +59,11 @@ public struct FanRowView: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text(fan.name)
-                    .font(.subheadline.weight(.medium))
+                    .font(.body.weight(.medium))
                 Spacer()
                 Text(SensorFormatting.rpm(fan.currentRPM))
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
+                    .font(.body.monospacedDigit())
+                    .foregroundStyle(CoolDownTheme.secondaryText)
             }
             ProgressView(value: fan.percent)
                 .tint(CoolDownTheme.accent)
@@ -84,48 +84,6 @@ public struct FanRowView: View {
             }
         }
         .padding(.vertical, 4)
-    }
-}
-
-public struct TemperatureListView: View {
-    public let temperatures: [TemperatureReading]
-    public var maxVisible: Int?
-
-    public init(temperatures: [TemperatureReading], maxVisible: Int? = nil) {
-        self.temperatures = temperatures
-        self.maxVisible = maxVisible
-    }
-
-    public var body: some View {
-        let items = maxVisible.map { Array(temperatures.prefix($0)) } ?? temperatures
-        VStack(alignment: .leading, spacing: 6) {
-            ForEach(items) { reading in
-                HStack(spacing: 8) {
-                    Image(systemName: icon(for: reading.group))
-                        .font(.caption2)
-                        .foregroundStyle(CoolDownTheme.temperatureColor(reading.celsius))
-                        .frame(width: 12)
-                    Text(reading.name)
-                        .font(.caption)
-                        .lineLimit(1)
-                    Spacer(minLength: 8)
-                    Text(SensorFormatting.temperature(reading.celsius))
-                        .font(.caption.monospacedDigit().weight(.medium))
-                        .foregroundStyle(CoolDownTheme.temperatureColor(reading.celsius))
-                }
-            }
-        }
-    }
-
-    private func icon(for group: SensorGroup) -> String {
-        switch group {
-        case .cpu: return "cpu"
-        case .gpu: return "rectangle.3.group.fill"
-        case .battery: return "battery.100"
-        case .storage: return "internaldrive"
-        case .wireless: return "wifi"
-        case .other: return "thermometer.medium"
-        }
     }
 }
 
